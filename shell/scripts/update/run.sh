@@ -33,6 +33,29 @@ cleanup() {
 
 trap cleanup EXIT
 
+# Updates the standalone Antigravity CLI when installed outside pacman.
+update_antigravity_cli() {
+	local agy_bin=""
+
+	if command -v agy >/dev/null 2>&1; then
+		agy_bin=$(command -v agy)
+	elif [[ -x "$HOME/.local/bin/agy" ]]; then
+		agy_bin="$HOME/.local/bin/agy"
+	else
+		return 0
+	fi
+
+	if pacman -Qo "$agy_bin" >/dev/null 2>&1; then
+		return 0
+	fi
+
+	echo
+	echo "==> Updating Antigravity CLI..."
+	if ! "$agy_bin" update; then
+		echo "Warning: Antigravity CLI update failed." >&2
+	fi
+}
+
 if command -v yay >/dev/null &&
 	command -v asusctl >/dev/null &&
 	[[ -n "$(yay -Qua 2>/dev/null)" ]]; then
@@ -45,6 +68,7 @@ if command -v yay >/dev/null &&
 fi
 
 PATH="${script_dir}/skip-pacnew:${PATH}" arch-update
+update_antigravity_cli
 
 echo
 echo "==> Processing pacnew files with Visual Studio Code..."

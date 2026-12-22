@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import "CalendarDetailHelpers.js" as DetailHelpers
 
 // Floating detail view for a selected calendar event.
 FloatingWindow {
@@ -11,16 +12,20 @@ FloatingWindow {
     required property var controller
     required property var targetScreen
     required property var hostOwner
+    readonly property var attachments: details.controller.activeEvent && details.controller.activeEvent.attachments ? details.controller.activeEvent.attachments : []
+    readonly property string descriptionHtml: DetailHelpers.formatDescriptionHtml(details.controller.activeEvent ? details.controller.activeEvent.description : "")
+    readonly property int descriptionHeight: detailsDescriptionScroll.visible ? Math.min(120, Math.ceil(detailsDescription.contentHeight) + 4) : 0
+    readonly property int attachmentsHeight: detailsAttachments.visible ? Math.min(104, details.attachments.length * 34) + 6 : 0
 
     screen: targetScreen
     visible: controller.detailsOpen
     title: "Blox Calendar Event Details"
     implicitWidth: 320
     implicitHeight: Math.min(
-        420,
-        176 + (detailsDescription.visible ? Math.min(120, detailsDescription.contentHeight) : 0) + (detailsLocation.visible ? 24 : 0)
+        460,
+        156 + (detailsLocation.visible ? 24 : 0) + (detailsRecurrence.visible ? 24 : 0) + descriptionHeight + attachmentsHeight
     )
-    minimumSize: Qt.size(280, 176)
+    minimumSize: Qt.size(280, 156)
     color: "transparent"
     onClosed: controller.closeChildren()
     onVisibleChanged: {
@@ -161,6 +166,7 @@ FloatingWindow {
             }
 
             RowLayout {
+                id: detailsRecurrence
                 Layout.fillWidth: true
                 visible: !!(details.controller.activeEvent && details.controller.activeEvent.recurrence && details.controller.activeEvent.recurrence.summary)
 
@@ -184,18 +190,119 @@ FloatingWindow {
                 id: detailsDescriptionScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                visible: details.descriptionHtml.length > 0
                 contentWidth: availableWidth
                 clip: true
 
                 Text {
                     id: detailsDescription
+                    objectName: "calendar-details-description"
                     width: detailsDescriptionScroll.availableWidth
-                    text: details.controller.activeEvent ? details.controller.activeEvent.description : ""
+                    text: details.descriptionHtml
+                    textFormat: Text.StyledText
                     color: Theme.muted
+                    linkColor: Theme.accent
                     font.family: Theme.bodyFontFamily
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
+                    onLinkActivated: function(url) {
+                        details.hostOwner.openExternalUrl(url);
+                    }
+
+                    HoverHandler {
+                        cursorShape: detailsDescription.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
                 }
+            }
+
+            ScrollView {
+                id: detailsAttachments
+                objectName: "calendar-details-attachments"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(104, attachmentsColumn.implicitHeight)
+                Layout.maximumHeight: 104
+                visible: details.attachments.length > 0
+                contentWidth: availableWidth
+                clip: true
+
+                ColumnLayout {
+                    id: attachmentsColumn
+                    width: detailsAttachments.availableWidth
+                    spacing: Theme.scaledSpacing(4)
+
+                    Repeater {
+                        id: attachmentsRepeater
+                        objectName: "calendar-details-attachments-repeater"
+                        model: details.attachments
+
+                        Rectangle {
+                            id: attachmentRow
+                            objectName: "calendar-details-attachment-" + index
+                            required property var modelData
+                            required property int index
+
+                            Layout.fillWidth: true
+                            implicitHeight: 30
+                            radius: Theme.scaledRadius(8)
+                            color: attachmentTap.pressed
+                                ? Theme.withAlpha(Theme.accent, 0.2)
+                                : attachmentHover.hovered
+                                    ? Theme.surfaceAlt
+                                    : Theme.withAlpha(Theme.surfaceAlt, 0.55)
+                            border.color: attachmentHover.hovered ? Theme.accent : Theme.border
+                            border.width: 1
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.scaledSpacing(8)
+                                anchors.rightMargin: Theme.scaledSpacing(8)
+                                spacing: Theme.scaledSpacing(6)
+
+                                PhosphorIcon {
+                                    Layout.preferredWidth: 15
+                                    Layout.preferredHeight: 15
+                                    Layout.maximumWidth: 15
+                                    Layout.maximumHeight: 15
+                                    iconName: DetailHelpers.attachmentIconName(attachmentRow.modelData.mime_type, attachmentRow.modelData.title)
+                                    iconColor: Theme.accent
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: attachmentRow.modelData.title
+                                    color: Theme.foreground
+                                    font.family: Theme.bodyFontFamily
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+
+                                PhosphorIcon {
+                                    Layout.preferredWidth: 13
+                                    Layout.preferredHeight: 13
+                                    Layout.maximumWidth: 13
+                                    Layout.maximumHeight: 13
+                                    iconName: "arrow-square-out"
+                                    iconColor: attachmentHover.hovered ? Theme.accent : Theme.muted
+                                }
+                            }
+
+                            HoverHandler {
+                                id: attachmentHover
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            TapHandler {
+                                id: attachmentTap
+                                onTapped: details.hostOwner.openExternalUrl(attachmentRow.modelData.file_url)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item {
+                Layout.fillHeight: true
+                visible: !detailsDescriptionScroll.visible
             }
 
             RowLayout {

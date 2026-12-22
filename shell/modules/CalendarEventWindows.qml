@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import "CalendarDetailHelpers.js" as DetailHelpers
 
 Scope {
     id: root
@@ -13,6 +14,15 @@ Scope {
     property string pendingTitlePattern: ""
     property int pendingWidth: 0
     property int pendingHeight: 0
+
+    // Open an event link or Drive attachment in the system default browser.
+    function openExternalUrl(url) {
+        var target = DetailHelpers.safeExternalUrl(url);
+        if (!target)
+            return false;
+        Quickshell.execDetached(["xdg-open", target]);
+        return true;
+    }
 
     function eventEditDisabledReason(event) {
         if (!event)

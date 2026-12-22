@@ -91,6 +91,46 @@ class CalendarStoreTest(unittest.TestCase):
         result = self.store.snapshot("2026-08-12T00:00:00Z", "2026-08-13T00:00:00Z")
         self.assertEqual({row["calendar_id"] for row in result["range_freshness"]}, {"main", "study"})
 
+    def test_attachments_extract_safe_http_urls_and_filter_unsafe_schemes(self):
+        calendar = {"id": "main", "summary": "Main", "accessRole": "owner", "write_allowed": True}
+        event = {
+            "id": "exam",
+            "summary": "Exam",
+            "start": {"dateTime": "2027-01-12T14:00:00Z"},
+            "end": {"dateTime": "2027-01-12T16:00:00Z"},
+            "attachments": [
+                {
+                    "title": "Timetable.png",
+                    "fileUrl": "https://drive.google.com/file/d/abc123/view",
+                    "mimeType": "image/png",
+                    "fileId": "abc123",
+                },
+                {
+                    "fileUrl": "https://example.com/notes.pdf",
+                },
+                {
+                    "title": "Bad",
+                    "fileUrl": "javascript:alert(1)",
+                },
+            ],
+        }
+        self.store.replace_calendar_slice(calendar, [event], "2027-01-01T00:00:00Z", "2027-02-01T00:00:00Z")
+        saved = self.store.snapshot("2027-01-12T00:00:00Z", "2027-01-13T00:00:00Z")["events"][0]
+        self.assertEqual(saved["attachments"], [
+            {
+                "title": "Timetable.png",
+                "file_url": "https://drive.google.com/file/d/abc123/view",
+                "mime_type": "image/png",
+                "file_id": "abc123",
+            },
+            {
+                "title": "https://example.com/notes.pdf",
+                "file_url": "https://example.com/notes.pdf",
+                "mime_type": "",
+                "file_id": "",
+            },
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

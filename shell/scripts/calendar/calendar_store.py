@@ -261,11 +261,39 @@ class CalendarStore:
             "event_type": row["event_type"] or "default", "locked": bool(row["locked"]),
             "can_edit": allowed, "capability_reason": "" if allowed else "This calendar is read-only or not locally allowed.",
             "title": row["title"], "description": row["description"] or "", "location": row["location"] or "", "html_link": row["html_link"] or "",
+            "attachments": _extract_attachments(row.get("raw_json")),
             "time": time, "colour": {"event_id": row["colour_id"], "display": provider_colour or cal["background"] or "#3978a8", "calendar_fallback": cal["background"] or "#3978a8"},
             "recurrence": {"master_id": row["recurring_event_id"], "original_start": row["original_start"], "rules": recurrence_rules,
                            "summary": "Recurring" if row["recurring_event_id"] or recurrence_rules else "", "custom": bool(recurrence_rules)},
             "cache": {"fetched_at_ms": row["fetched_at_ms"], "stale": False, "operation": "idle"},
         }
+
+
+def _extract_attachments(raw_json: str | None) -> list[dict]:
+    """Extract safe HTTP(S) attachments from a cached Google Calendar event payload."""
+    if not raw_json:
+        return []
+    try:
+        raw = json.loads(raw_json)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(raw, dict):
+        return []
+    attachments = []
+    for item in raw.get("attachments") or []:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("fileUrl") or "").strip()
+        if not url.startswith(("https://", "http://")):
+            continue
+        title = str(item.get("title") or "").strip() or url
+        attachments.append({
+            "title": title,
+            "file_url": url,
+            "mime_type": str(item.get("mimeType") or "").strip(),
+            "file_id": str(item.get("fileId") or "").strip(),
+        })
+    return attachments
 
 
 def _epoch_ms(value: str) -> int:

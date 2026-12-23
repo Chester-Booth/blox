@@ -667,19 +667,19 @@ class RendererTests(unittest.TestCase):
                 self.assertNotEqual(colours["background_tab"], colours["toolbar"])
                 self.assertEqual(colours["background_tab"], colours["background_tab_inactive"])
                 self.assertEqual(colours["frame"], colours["frame_inactive"])
-                self.assertEqual(colours["toolbar"], [int(theme["colours"]["background"][index:index + 2], 16) for index in (1, 3, 5)])
-                for frame in (colours["background_tab"], colours["toolbar"]):
-                    value = "#" + "".join(f"{channel:02x}" for channel in frame)
-                    self.assertGreaterEqual(contrast_ratio(value, theme["colours"]["foreground"]), 4.5)
+                for label, fill in (("tab_text", "toolbar"), ("tab_background_text", "background_tab")):
+                    foreground = "#" + bytes(colours[label]).hex()
+                    background = "#" + bytes(colours[fill]).hex()
+                    self.assertGreaterEqual(contrast_ratio(foreground, background), 4.5)
 
-    def test_helium_inactive_tabs_use_surface_alt(self) -> None:
+    def test_helium_highlights_the_active_tab_on_a_shared_strip(self) -> None:
         theme = copy.deepcopy(self.theme)
-        theme["targets"]["gtk"] = False
-        theme["targets"]["helium"] = True
-        manifest = json.loads(render_theme(theme)[0]["helium/manifest.json"])
-        inactive = manifest["theme"]["colors"]["background_tab"]
-        expected = [int(theme["colours"]["surface_alt"][index:index + 2], 16) for index in (1, 3, 5)]
-        self.assertEqual(expected, inactive)
+        theme["colours"].update(background="#242424", surface_alt="#3b3c4a", muted="#a6adc8")
+        colours = json.loads(render_theme(theme)[0]["helium/manifest.json"])["theme"]["colors"]
+        self.assertEqual([47, 48, 55], colours["toolbar"])
+        self.assertEqual([36, 36, 36], colours["background_tab"])
+        self.assertEqual([137, 180, 250], colours["tab_text"])
+        self.assertEqual([166, 173, 200], colours["tab_background_text"])
 
     def test_helium_does_not_consume_gtk_overrides(self) -> None:
         theme = copy.deepcopy(self.theme)
@@ -687,7 +687,7 @@ class RendererTests(unittest.TestCase):
         theme["targets"]["helium"] = True
         theme["overrides"] = {"gtk": {"background": "#010203", "accent": "#abcdef"}}
         manifest = json.loads(render_theme(theme)[0]["helium/manifest.json"])
-        self.assertEqual([30, 30, 46], manifest["theme"]["colors"]["toolbar"])
+        self.assertEqual([30, 30, 46], manifest["theme"]["colors"]["background_tab"])
         self.assertEqual([137, 180, 250], manifest["theme"]["colors"]["button_background"])
 
     def test_chromium_uses_its_own_frame_and_toolbar(self) -> None:

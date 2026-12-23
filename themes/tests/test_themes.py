@@ -652,7 +652,7 @@ class RendererTests(unittest.TestCase):
         self.assertIn("\nwindow {\n", gtk4)
         self.assertNotIn("\n.background {\n", gtk4)
 
-    def test_gtk_target_keeps_helium_tabs_distinct(self) -> None:
+    def test_helium_unifies_compact_toolbar_and_keeps_tabs_distinct(self) -> None:
         for path in sorted((THEMES / "builtin").glob("*.json")):
             with self.subTest(theme=path.stem):
                 _, theme = load_theme(path.stem)
@@ -663,10 +663,12 @@ class RendererTests(unittest.TestCase):
                 colours = manifest["theme"]["colors"]
                 self.assertEqual(3, manifest["manifest_version"])
                 self.assertRegex(manifest["key"], r"^[A-Za-z0-9+/]+=*$")
-                self.assertNotEqual(colours["frame"], colours["toolbar"])
+                self.assertEqual(colours["frame"], colours["toolbar"])
+                self.assertNotEqual(colours["background_tab"], colours["toolbar"])
+                self.assertEqual(colours["background_tab"], colours["background_tab_inactive"])
                 self.assertEqual(colours["frame"], colours["frame_inactive"])
                 self.assertEqual(colours["toolbar"], [int(theme["colours"]["background"][index:index + 2], 16) for index in (1, 3, 5)])
-                for frame in (colours["frame"], colours["toolbar"]):
+                for frame in (colours["background_tab"], colours["toolbar"]):
                     value = "#" + "".join(f"{channel:02x}" for channel in frame)
                     self.assertGreaterEqual(contrast_ratio(value, theme["colours"]["foreground"]), 4.5)
 
@@ -675,7 +677,7 @@ class RendererTests(unittest.TestCase):
         theme["targets"]["gtk"] = False
         theme["targets"]["helium"] = True
         manifest = json.loads(render_theme(theme)[0]["helium/manifest.json"])
-        inactive = manifest["theme"]["colors"]["frame"]
+        inactive = manifest["theme"]["colors"]["background_tab"]
         expected = [int(theme["colours"]["surface_alt"][index:index + 2], 16) for index in (1, 3, 5)]
         self.assertEqual(expected, inactive)
 
@@ -688,7 +690,7 @@ class RendererTests(unittest.TestCase):
         self.assertEqual([30, 30, 46], manifest["theme"]["colors"]["toolbar"])
         self.assertEqual([137, 180, 250], manifest["theme"]["colors"]["button_background"])
 
-    def test_chromium_uses_a_separate_manifest_with_the_shared_mapping(self) -> None:
+    def test_chromium_uses_its_own_frame_and_toolbar(self) -> None:
         theme = copy.deepcopy(self.theme)
         theme["targets"]["helium"] = False
         theme["targets"]["chromium"] = True

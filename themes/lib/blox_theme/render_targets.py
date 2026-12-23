@@ -454,7 +454,7 @@ def render_theme(theme: dict[str, Any], source_path: Path | None = None) -> tupl
     if targets["gtk"]:
         files.update(render_gtk(theme))
     if targets.get("helium", False):
-        from .chromium import render_helium_theme
+        from .helium import render_helium_theme
 
         files["helium/manifest.json"] = render_helium_theme(theme)
     if targets.get("chromium", False):

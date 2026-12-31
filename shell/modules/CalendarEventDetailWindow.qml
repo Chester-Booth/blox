@@ -25,7 +25,7 @@ FloatingWindow {
         460,
         156 + (detailsLocation.visible ? 24 : 0) + (detailsRecurrence.visible ? 24 : 0) + descriptionHeight + attachmentsHeight
     )
-    minimumSize: Qt.size(280, 156)
+    minimumSize: Qt.size(280, scopeOverlay.visible ? scopeOverlay.contentHeight + Theme.scaledSpacing(24) : 156)
     color: "transparent"
     onClosed: controller.closeChildren()
     onVisibleChanged: {
@@ -35,7 +35,7 @@ FloatingWindow {
 
     Shortcut {
         sequence: "Escape"
-        onActivated: details.controller.closeChildren()
+        onActivated: details.controller.confirmDeleteOpen ? details.controller.cancelDelete() : details.controller.closeChildren()
     }
 
     Rectangle {
@@ -48,6 +48,7 @@ FloatingWindow {
         opacity: details.controller.childPositionReady ? 1 : 0
 
         ColumnLayout {
+            enabled: !details.controller.confirmDeleteOpen
             anchors.fill: parent
             anchors.margins: Theme.scaledSpacing(14)
             spacing: Theme.scaledSpacing(10)
@@ -327,6 +328,7 @@ FloatingWindow {
         }
 
         CalendarDeleteConfirmOverlay {
+            id: scopeOverlay
             anchors.fill: parent
             visible: details.controller.confirmDeleteOpen && !details.controller.deleteStandalone
             controller: details.controller

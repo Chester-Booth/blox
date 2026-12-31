@@ -7,6 +7,7 @@ from unittest.mock import patch
 SCRIPT_DIR = Path(__file__).resolve().parents[2] / "scripts" / "calendar"
 sys.path.insert(0, str(SCRIPT_DIR))
 import calendar_adapter
+from calendar_series import change_series
 from calendar_store import CalendarStore
 
 
@@ -212,6 +213,46 @@ class CalendarAdapterTest(unittest.TestCase):
             result = calendar_adapter.refresh(self.store, "2026-08-01T00:00:00Z", "2026-09-01T00:00:00Z")
         self.assertEqual(result["refreshed_calendar_ids"], ["main"])
         self.assertEqual([item["calendar_id"] for item in result["partial_failures"]], ["failed"])
+
+
+class SeriesTests(unittest.TestCase):
+    def setUp(self):
+        self.master = dict(start={'date': '2027-01-02'}, recurrence=['RRULE:FREQ=WEEKLY;COUNT=5'], etag='master')
+        self.event = dict(recurringEventId='parent', originalStartTime={'date': '2027-01-16'},
+                          start={'date': '2027-01-17'}, end={'date': '2027-01-18'})
+        self.calls = []
+
+    def call(self, method, target, fields=None, etag=None):
+        self.calls.append((method, target, fields, etag))
+        if method == 'get':
+            return self.master
+        if method == 'insert':
+            return dict(id='new', etag='created')
+
+    def test_moved_occurrence_uses_original_boundary_and_remaining_count(self):
+        change_series(self.call, self.event, {'summary': 'New'})
+        self.assertEqual(self.calls[1][2]['recurrence'], ['RRULE:FREQ=WEEKLY;COUNT=3'])
+        self.assertEqual(self.calls[2], ('patch', 'parent', {'recurrence': ['RRULE:FREQ=WEEKLY;UNTIL=20270115']}, 'master'))
+
+    def test_delete_from_first(self):
+        self.event['originalStartTime'] = self.master['start']
+        change_series(self.call, self.event, None)
+        self.assertEqual(self.calls[-1], ('delete', 'parent', None, 'master'))
+
+    def test_failed_trim_compensates_insert(self):
+        def fail(method, *args):
+            if method == 'patch':
+                raise OSError()
+            return self.call(method, *args)
+        with self.assertRaises(ValueError):
+            change_series(fail, self.event, {'summary': 'New'})
+        self.assertEqual(self.calls[-1], ('delete', 'new', None, 'created'))
+
+    def test_timed_delete_uses_utc(self):
+        self.master.update(start={'dateTime': '2027-06-01T10:00:00+01:00'}, recurrence=['RRULE:FREQ=DAILY'])
+        self.event['originalStartTime'] = {'dateTime': '2027-06-03T10:00:00+01:00'}
+        change_series(self.call, self.event, None)
+        self.assertEqual(self.calls[-1][2]['recurrence'], ['RRULE:FREQ=DAILY;UNTIL=20270603T085959Z'])
 
 
 if __name__ == "__main__":

@@ -83,15 +83,15 @@ Scope {
 
         screen: root.targetScreen
         visible: root.controller.confirmDeleteOpen && root.controller.deleteStandalone
-        title: "Blox Calendar Delete Event"
+        title: root.controller.pendingEdit ? "Blox Calendar Edit Scope" : "Blox Calendar Delete Event"
         implicitWidth: 300
-        implicitHeight: (root.controller.deleteEvent && root.controller.deleteEvent.recurrence && root.controller.deleteEvent.recurrence.master_id ? 184 : 142) + (root.controller.deleteNotice ? 74 : 0)
+        implicitHeight: scopeOverlay.contentHeight + 2 * Theme.scaledSpacing(1)
         minimumSize: Qt.size(300, implicitHeight)
         color: "transparent"
         onVisibleChanged: {
             if (visible) {
                 root.controller.childPositionReady = false;
-                root.floatWindow("Blox Calendar Delete Event", 300, implicitHeight);
+                root.floatWindow(deleteWindow.title, 300, implicitHeight);
             }
         }
         onClosed: root.controller.cancelDelete()
@@ -102,6 +102,7 @@ Scope {
         }
 
         CalendarDeleteConfirmOverlay {
+            id: scopeOverlay
             anchors.fill: parent
             anchors.margins: Theme.scaledSpacing(1)
             controller: root.controller

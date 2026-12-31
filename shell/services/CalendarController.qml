@@ -27,6 +27,7 @@ Scope {
     property rect popoutRect: Qt.rect(0, 0, 0, 0)
     property string deleteScope: "instance"
     property var activeEvent: null
+    property var pendingEdit: null
     property var deleteEvent: null
     property date selectedDate: new Date()
     property date rangeDate: selectedDate
@@ -350,6 +351,7 @@ Scope {
         deleteStandalone = false;
         eventMenuOpen = false;
         activeEvent = null;
+        pendingEdit = null;
         deleteEvent = null;
         editorNotice = null;
         deleteNotice = null;
@@ -428,7 +430,7 @@ Scope {
     }
 
     function saveEvent(title, description, location, chosenDate, chosenStart, chosenEnd, colourId, allDay, calendarId, recurrenceRule) {
-        if (editorSaving)
+        if (editorSaving || confirmDeleteOpen)
             return false;
 
         if (!title.trim()) {
@@ -486,6 +488,8 @@ Scope {
         if (colourId !== undefined)
             changes.colorId = colourId || null;
 
+        if (item.recurrence && item.recurrence.master_id)
+            recurrenceRule = null;
         if (recurrenceRule)
             changes.recurrence = [recurrenceRule];
         else if (recurrenceRule === "")
@@ -501,7 +505,7 @@ Scope {
                 "changes": changes
             }, null, start, "editor", item.key, "editor", "edit");
             else
-                queued = write("update", {
+                queued = requestEdit(item, {
                 "calendar_id": calendar.id,
                 "event_id": item.id,
                 "etag": item.etag,
@@ -517,9 +521,26 @@ Scope {
         return queued;
     }
 
+    function requestEdit(event, payload, candidate, date, surface, key, close, label) {
+        var submit = function(scope) {
+            payload.scope = scope;
+            return write("update", payload, candidate, date, surface, key, close, label);
+        };
+        if (!event.recurrence || !event.recurrence.master_id)
+            return submit("instance");
+
+        openScope(event, surface === "editor", submit);
+        return true;
+    }
+
     function requestDelete(event, openHost) {
+        openScope(event, openHost, null);
+    }
+
+    function openScope(event, openHost, edit) {
         if (event && event.can_edit && !event.busy) {
             activeEvent = event;
+            pendingEdit = edit || null;
             deleteEvent = event;
             deleteScope = "instance";
             deleteStandalone = openHost === false;
@@ -542,6 +563,7 @@ Scope {
 
         confirmDeleteOpen = false;
         deleteStandalone = false;
+        pendingEdit = null;
         deleteEvent = null;
     }
 
@@ -549,6 +571,12 @@ Scope {
         if (deleteSaving)
             return ;
 
+        if (pendingEdit) {
+            var submit = pendingEdit;
+            cancelDelete();
+            submit(deleteScope);
+            return;
+        }
         var event = deleteEvent;
         if (event && event.can_edit)
             write("delete", {
@@ -578,7 +606,7 @@ Scope {
         time.end_ms = start.getTime() + duration;
         candidate.time = time;
         candidate.pending = true;
-        write("update", {
+        requestEdit(event, {
             "calendar_id": event.calendar.id,
             "event_id": event.id,
             "etag": event.etag,
@@ -606,7 +634,7 @@ Scope {
         time.end_ms = end.getTime();
         candidate.time = time;
         candidate.pending = true;
-        write("update", {
+        requestEdit(event, {
             "calendar_id": event.calendar.id,
             "event_id": event.id,
             "etag": event.etag,
@@ -642,7 +670,7 @@ Scope {
         colour.display = palette[colourId] || colour.display;
         candidate.colour = colour;
         candidate.pending = true;
-        return write("update", {
+        return requestEdit(event, {
             "calendar_id": event.calendar.id,
             "event_id": event.id,
             "etag": event.etag,

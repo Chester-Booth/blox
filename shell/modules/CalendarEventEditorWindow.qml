@@ -18,6 +18,7 @@ FloatingWindow {
     property string chosenColourId: controller.activeEvent && controller.activeEvent.colour ? (controller.activeEvent.colour.event_id || "") : ""
     property string selectedCalendarId: controller.activeEvent && controller.activeEvent.calendar ? controller.activeEvent.calendar.id : ""
     property bool allDay: controller.activeEvent && controller.activeEvent.time.kind === "all_day"
+    readonly property bool recurring: !!(controller.activeEvent && controller.activeEvent.recurrence && controller.activeEvent.recurrence.master_id)
     property string recurrenceRule: ""
     property date pickerMonth: chosenDate
     property string startText: Qt.formatTime(chosenStart, "h:mm AP")
@@ -152,7 +153,9 @@ FloatingWindow {
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (dateMenu.opened || durationMenu.opened || startMenu.opened || repeatMenu.opened || calendarMenu.opened) {
+            if (editor.controller.confirmDeleteOpen) {
+                editor.controller.cancelDelete();
+            } else if (dateMenu.opened || durationMenu.opened || startMenu.opened || repeatMenu.opened || calendarMenu.opened) {
                 dateMenu.close();
                 durationMenu.close();
                 startMenu.close();
@@ -174,6 +177,7 @@ FloatingWindow {
         opacity: editor.controller.childPositionReady ? 1 : 0
 
         ColumnLayout {
+            enabled: !editor.controller.confirmDeleteOpen
             anchors.fill: parent
             anchors.margins: Theme.scaledSpacing(14)
             spacing: Theme.scaledSpacing(9)
@@ -374,7 +378,8 @@ FloatingWindow {
                         id: repeatButton
 
                         activationEnabled: !editor.suppressRepeatActivation
-                        text: editor.recurrenceRule ? "Repeats" : "Does not repeat"
+                        enabled: !editor.recurring
+                        text: editor.recurring || editor.recurrenceRule ? "Repeats" : "Does not repeat"
                         iconName: "caret-down"
                         onClicked: repeatMenu.open()
                     }
@@ -689,6 +694,7 @@ FloatingWindow {
 
                     BloxButton {
                         id: calendarButton
+                        enabled: !editor.recurring
 
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0

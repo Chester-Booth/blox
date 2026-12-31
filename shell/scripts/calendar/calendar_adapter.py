@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from calendar_store import CalendarStore
+from calendar_series import change_series
 
 
 class ProviderFailure(RuntimeError):
@@ -151,6 +152,33 @@ def mutate(store, command, payload):
         store.assert_writable(payload["destination_id"])
     service = service_from_client(build_gcal_client())
     events = service.events()
+    scope = payload.get("scope", "instance")
+    if scope != "instance":
+        if command not in ("update", "delete") or scope not in ("following", "series") or (scope == "series" and command != "delete"):
+            raise ValueError("Invalid recurrence scope.")
+
+        def call(method, event_id, body=None, etag=None):
+            args = {"calendarId": calendar_id}
+            if event_id:
+                args["eventId"] = event_id
+            if body is not None:
+                args["body"] = body
+                if "attachments" in body:
+                    args["supportsAttachments"] = True
+            return api_execute(getattr(events, method)(**args), etag, stage="read" if method == "get" else "dispatched")
+
+        instance = call("get", payload["event_id"])
+        if instance.get("etag") != payload["etag"] or not instance.get("recurringEventId"):
+            raise ValueError("Event changed. Reopen it and try again.")
+        if scope == "series":
+            parent = instance["recurringEventId"]
+            master = call("get", parent)
+            call("delete", parent, None, master["etag"])
+        else:
+            change_series(call, instance, payload["changes"] if command == "update" else None)
+        # Expanded instances are fetched by the controller's post-write refresh.
+        store.delete_event(calendar_id, payload["event_id"])
+        return {"event": None, "provider_event": {}}
     if command == "create":
         body = dict(payload["event"])
         body.setdefault("id", payload.get("create_id") or uuid.uuid4().hex)
@@ -158,34 +186,9 @@ def mutate(store, command, payload):
     elif command == "update":
         result = api_execute(events.patch(calendarId=calendar_id, eventId=payload["event_id"], body=payload["changes"], sendUpdates="all" if payload.get("send_updates") else "none"), payload.get("etag"))
     elif command == "delete":
-        scope = payload.get("scope", "instance")
         target_id = payload["event_id"]
-        if scope in ("series", "following"):
-            target_id = payload.get("master_id") or target_id
-            master = api_execute(events.get(calendarId=calendar_id, eventId=target_id))
-            if scope == "following":
-                original = payload.get("original_start")
-                if isinstance(original, str):
-                    try:
-                        original = json.loads(original)
-                    except ValueError:
-                        pass
-                value = original.get("dateTime") or original.get("date") if isinstance(original, dict) else original
-                if not value:
-                    raise ValueError("The recurring instance start is missing")
-                until = (_aware_datetime(value) - timedelta(seconds=1)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-                rules = master.get("recurrence", [])
-                if not rules:
-                    raise ValueError("The recurring series rule is missing")
-                parts = [part for part in rules[0].split(";") if not part.startswith(("UNTIL=", "COUNT="))]
-                parts.append(f"UNTIL={until}")
-                result = api_execute(events.patch(calendarId=calendar_id, eventId=target_id, body={"recurrence": [";".join(parts)]}), master.get("etag"))
-            else:
-                api_execute(events.delete(calendarId=calendar_id, eventId=target_id, sendUpdates="all" if payload.get("send_updates") else "none"), master.get("etag"))
-                result = {"id": target_id, "status": "cancelled"}
-        else:
-            api_execute(events.delete(calendarId=calendar_id, eventId=target_id, sendUpdates="all" if payload.get("send_updates") else "none"), payload.get("etag"))
-            result = {"id": target_id, "status": "cancelled"}
+        api_execute(events.delete(calendarId=calendar_id, eventId=target_id, sendUpdates="all" if payload.get("send_updates") else "none"), payload.get("etag"))
+        result = {"id": target_id, "status": "cancelled"}
         try:
             store.delete_event(calendar_id, payload["event_id"])
         except Exception as exc:

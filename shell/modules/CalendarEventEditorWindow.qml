@@ -177,11 +177,10 @@ FloatingWindow {
         opacity: editor.controller.childPositionReady ? 1 : 0
 
         ColumnLayout {
-            enabled: !editor.controller.confirmDeleteOpen
             anchors.fill: parent
             anchors.margins: Theme.scaledSpacing(14)
             spacing: Theme.scaledSpacing(9)
-            enabled: !editor.controller.editorSaving
+            enabled: !editor.controller.editorSaving && !editor.controller.confirmDeleteOpen
 
             RowLayout {
                 Layout.fillWidth: true

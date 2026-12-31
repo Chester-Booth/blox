@@ -9,6 +9,8 @@ popup_x=${5:?popup x required}
 popup_y=${6:?popup y required}
 popup_width=${7:?popup width required}
 
+# Sample before waiting for the new window, while the pointer is still on the action.
+cursor_y=$(hyprctl cursorpos -j | jq -r '.y | round' || true)
 address=""
 for _ in 1 2 3 4 5; do
 	address=$(hyprctl clients -j | jq -r --arg title "$title" '[.[] | select(.title == $title)] | last | .address // empty')
@@ -20,7 +22,8 @@ done
 read -r monitor_x monitor_y monitor_width monitor_height < <(
 	hyprctl monitors -j | jq -r --arg name "$screen_name" '
         [.[] | select(.name == $name)][0]
-        | [.x, .y, .width, .height] | @tsv'
+        | (if .transform % 2 == 1 then [.height, .width] else [.width, .height] end) as $size
+        | [.x, .y, ($size[0] / .scale | floor), ($size[1] / .scale | floor)] | @tsv'
 )
 
 gap=8
@@ -36,6 +39,9 @@ fi
 ((target_x < monitor_x + gap)) && target_x=$((monitor_x + gap))
 
 target_y=$popup_top
+if [[ "$cursor_y" =~ ^-?[0-9]+$ ]] && ((cursor_y >= monitor_y && cursor_y < monitor_y + monitor_height)); then
+	target_y=$((cursor_y - 32))
+fi
 ((target_y + window_height > monitor_y + monitor_height - gap)) && target_y=$((monitor_y + monitor_height - window_height - gap))
 ((target_y < monitor_y + gap)) && target_y=$((monitor_y + gap))
 

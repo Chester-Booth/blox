@@ -229,6 +229,32 @@ class SeriesTests(unittest.TestCase):
         if method == 'insert':
             return dict(id='new', etag='created')
 
+    def test_reordered_rule_with_added_dates(self):
+        self.master['recurrence'] = ['RDATE;VALUE=DATE:20270103,20270120', 'RRULE:COUNT=5;FREQ=WEEKLY']
+        change_series(self.call, self.event, {'summary': 'Updated'})
+        self.assertEqual(self.calls[1][2]['recurrence'], ['RRULE:FREQ=WEEKLY;COUNT=3', 'RDATE;VALUE=DATE:20270120'])
+        self.assertEqual(self.calls[2][2]['recurrence'][-1], 'RDATE;VALUE=DATE:20270103')
+
+    def test_shifted_exclusion_across_summer_time(self):
+        self.master.update(start={'dateTime': '2027-03-01T16:00:00Z', 'timeZone': 'Europe/London'},
+                           recurrence=['RRULE:FREQ=DAILY', 'EXDATE:20270329T150000Z'])
+        self.event['originalStartTime'] = {'dateTime': '2027-03-22T16:00:00Z'}
+        change_series(self.call, self.event, {'start': {'dateTime': '2027-03-22T17:00:00', 'timeZone': 'Europe/London'}})
+        self.assertEqual(self.calls[1][2]['recurrence'][-1], 'EXDATE:20270329T160000Z')
+
+    def test_first_occurrence_moves_skipped_dates_without_split(self):
+        self.master['recurrence'].append('EXDATE;VALUE=DATE:20270109')
+        self.event['originalStartTime'] = self.master['start']
+        change_series(self.call, self.event, {'start': {'date': '2027-01-03'}})
+        self.assertEqual(self.calls[1][0], 'patch')
+        self.assertEqual(self.calls[1][2]['recurrence'][-1], 'EXDATE;VALUE=DATE:20270110')
+
+    def test_multiple_patterns_rejected_before_writing(self):
+        self.master['recurrence'].append('RRULE:FREQ=MONTHLY')
+        with self.assertRaises(ValueError):
+            change_series(self.call, self.event, {})
+        self.assertEqual(len(self.calls), 1)
+
     def test_exclusions_before_rule_and_on_both_sides(self):
         self.master.update(start={'dateTime': '2026-12-18T16:00:00Z', 'timeZone': 'Europe/London'},
                            recurrence=['EXDATE;TZID=Europe/London:20261218T160000,20270105T160000',

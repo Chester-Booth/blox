@@ -44,6 +44,14 @@ public:
             finish(code == 0 && status == QProcess::NormalExit ? QString() : "Image preparation failed");
         });
     }
+    ~ImageCacheManager() override {
+        // QProcess can emit finished during destruction, after m_timeout is gone.
+        m_process.disconnect(this);
+        if (m_process.state() != QProcess::NotRunning) {
+            m_process.kill();
+            m_process.waitForFinished();
+        }
+    }
     void cancel(QObject *owner) {
         for (auto it = m_jobs.begin(); it != m_jobs.end();) {
             it.value()->waiters.removeIf([owner](const Waiter &waiter) { return !waiter.owner || waiter.owner == owner; });

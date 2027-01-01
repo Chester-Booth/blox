@@ -142,12 +142,12 @@ fillMode:Image.{fit};smooth:true;cache:false;{cap}}} }}''').encode(), QUrl())
         matching = [record for record in records if record["imageIdentity"]["inode"] == str(path.stat().st_ino)]
         assert matching[0]["sourceId"] == hashlib.sha256(Path(data["secondSource"]).read_bytes()).hexdigest()
         print(json.dumps({"calls": len(log.read_text().splitlines()), "staleRejected": True}))
-    elif data["scenario"] == "inactive":
+    elif data["scenario"] in ("inactive", "shutdown"):
         first = create(data["source"])
         wait(log.exists)
         first.setProperty("active", False)
         wait(lambda: first.property("status") == "idle")
-        until = time.monotonic()+.5
+        until = time.monotonic() + (0 if data["scenario"] == "shutdown" else .5)
         while time.monotonic() < until: app.processEvents(); time.sleep(.005)
         assert first.property("status") == "idle" and first.property("readySource").isEmpty()
         print(json.dumps({"stayedIdle": True}))
@@ -271,7 +271,7 @@ class NativeImageCacheTests(unittest.TestCase):
         self.assertEqual(before, set((self.directory/"cache").rglob("*")))
 
     def test_native_resolver_coalesces_misses_uses_direct_hits_and_discards_stale_work(self):
-        for scenario in ("coalesce", "stale", "inactive", "identities-wrong-first", "identities-valid-first"):
+        for scenario in ("coalesce", "stale", "inactive", "shutdown", "identities-wrong-first", "identities-valid-first"):
             with self.subTest(scenario=scenario):
                 directory = self.directory/scenario
                 directory.mkdir()
@@ -281,6 +281,9 @@ class NativeImageCacheTests(unittest.TestCase):
                 real = helper.with_name("image-cache-real")
                 helper.rename(real)
                 helper.write_text('#!/bin/sh\nprintf "call\\n" >> "' + str(directory/"helper-calls") + '"\nsleep 0.15\nexec "' + str(real) + '" "$@"\n')
+                if scenario == "shutdown":
+                    # Keep the helper alive through manager teardown.
+                    helper.write_text(f'#!/bin/sh\ntouch "{directory}/helper-calls"\nexec sleep 5\n')
                 helper.chmod(0o700)
                 environment = self.env
                 self.env = private_environment(directory)

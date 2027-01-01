@@ -4,9 +4,42 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 
+def split_exclusions(lines, start, boundary):
+    """Keep each skipped occurrence on its original side of the split."""
+    before, after = [], []
+    for line in lines:
+        header, _, values = line.partition(':')
+        name, *params = header.split(';')
+        if name != 'EXDATE' or not values:
+            raise ValueError('Edit this custom series in Google Calendar.')
+        zone = start.get('timeZone', 'UTC')
+        for param in params:
+            if param.startswith('TZID='):
+                zone = param[5:]
+            elif param not in ('VALUE=DATE', 'VALUE=DATE-TIME'):
+                raise ValueError('Edit this custom series in Google Calendar.')
+        groups = [[], []]
+        for value in values.split(','):
+            if 'T' in value:
+                stamp = datetime.strptime(value.removesuffix('Z'), '%Y%m%dT%H%M%S')
+                stamp = stamp.replace(tzinfo=timezone.utc if value.endswith('Z') else ZoneInfo(zone))
+                if not boundary.tzinfo:
+                    raise ValueError('Invalid timed exclusion for an all-day series.')
+                earlier = stamp < boundary
+            else:
+                day = datetime.strptime(value, '%Y%m%d').date()
+                earlier = day < (boundary.astimezone(ZoneInfo(zone)) if boundary.tzinfo else boundary).date()
+            groups[0 if earlier else 1].append(value)
+        for target, group in zip((before, after), groups):
+            if group:
+                target.append(header + ':' + ','.join(group))
+    return before, after
+
+
 def split_rules(master, original):
     rules = master['recurrence']
-    if len(rules) != 1 or not rules[0].startswith('RRULE:FREQ='):
+    patterns = [line for line in rules if line.startswith('RRULE:')]
+    if len(patterns) != 1 or not patterns[0].startswith('RRULE:FREQ='):
         raise ValueError('Edit this custom series in Google Calendar.')
     start = master['start']
     timed = 'dateTime' in start
@@ -15,9 +48,10 @@ def split_rules(master, original):
     boundary = datetime.fromisoformat(original[key])
     if boundary < first:
         raise ValueError('Series changed. Reopen the event.')
+    past, future = split_exclusions([line for line in rules if line != patterns[0]], start, boundary)
     if boundary == first:
         return None, rules
-    parts = rules[0][6:].split(';')
+    parts = patterns[0][6:].split(';')
     prefix = [p for p in parts if not p.startswith(('COUNT=', 'UNTIL='))]
     if timed:
         until = (boundary.astimezone(timezone.utc) - timedelta(seconds=1)).strftime('%Y%m%dT%H%M%SZ')
@@ -31,11 +65,11 @@ def split_rules(master, original):
                 first = first.astimezone(ZoneInfo(start['timeZone']))
             if count > 10000 or prefix[0] not in ('FREQ=DAILY', 'FREQ=WEEKLY', 'FREQ=MONTHLY', 'FREQ=YEARLY'):
                 raise ValueError('Edit this custom series in Google Calendar.')
-            prior = sum(1 for occurrence in rrulestr(rules[0], dtstart=first) if occurrence < boundary)
+            prior = sum(1 for occurrence in rrulestr(patterns[0], dtstart=first) if occurrence < boundary)
             if not 0 < prior < count:
                 raise ValueError('Series changed. Reopen the event.')
             parts[i] = f'COUNT={count - prior}'
-    return ['RRULE:' + ';'.join(prefix + ['UNTIL=' + until])], ['RRULE:' + ';'.join(parts)]
+    return ['RRULE:' + ';'.join(prefix + ['UNTIL=' + until]), *past], ['RRULE:' + ';'.join(parts), *future]
 
 
 def change_series(call, instance, changes):

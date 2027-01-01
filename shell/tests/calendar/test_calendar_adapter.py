@@ -229,6 +229,23 @@ class SeriesTests(unittest.TestCase):
         if method == 'insert':
             return dict(id='new', etag='created')
 
+    def test_exclusions_before_rule_and_on_both_sides(self):
+        self.master.update(start={'dateTime': '2026-12-18T16:00:00Z', 'timeZone': 'Europe/London'},
+                           recurrence=['EXDATE;TZID=Europe/London:20261218T160000,20270105T160000',
+                                       'RRULE:FREQ=DAILY'])
+        self.event['originalStartTime'] = {'dateTime': '2027-01-02T16:00:00Z'}
+        change_series(self.call, self.event, {'summary': 'New'})
+        self.assertEqual(self.calls[1][2]['recurrence'],
+                         ['RRULE:FREQ=DAILY', 'EXDATE;TZID=Europe/London:20270105T160000'])
+        self.assertEqual(self.calls[2][2]['recurrence'],
+                         ['RRULE:FREQ=DAILY;UNTIL=20270102T155959Z', 'EXDATE;TZID=Europe/London:20261218T160000'])
+
+    def test_delete_following_preserves_all_day_exclusions(self):
+        self.master['recurrence'].append('EXDATE;VALUE=DATE:20270109,20270123')
+        change_series(self.call, self.event, None)
+        self.assertEqual(self.calls[-1][2]['recurrence'],
+                         ['RRULE:FREQ=WEEKLY;UNTIL=20270115', 'EXDATE;VALUE=DATE:20270109'])
+
     def test_moved_occurrence_uses_original_boundary_and_remaining_count(self):
         change_series(self.call, self.event, {'summary': 'New'})
         self.assertEqual(self.calls[1][2]['recurrence'], ['RRULE:FREQ=WEEKLY;COUNT=3'])
